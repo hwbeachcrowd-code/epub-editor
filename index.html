@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EPUB 编辑器</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/epubit/epubit.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, "Noto Sans SC", Arial, sans-serif;
+    max-width: 960px; margin: 0 auto; padding: 20px;
+    background: #f8f9fa; color: #222;
+    transition: background .25s, color .25s;
+  }
+  body.dark {
+    background: #1e1e1e; color: #e0e0e0;
+  }
+  h1 { font-size: 1.4em; margin-bottom: 4px; }
+  .sub { color: #666; font-size: 0.85em; margin-bottom: 20px; }
+  body.dark .sub { color: #999; }
+
+  .topbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+  .theme-btn {
+    padding: 6px 14px; border: 1px solid #ccc; border-radius: 20px;
+    background: #fff; color: #333; font-size: 13px; cursor: pointer;
+  }
+  body.dark .theme-btn { background: #2d2d2d; color: #e0e0e0; border-color: #555; }
+
+  .card {
+    background: #fff; border: 1px solid #e0e0e0; border-radius: 10px;
+    padding: 16px; margin-bottom: 16px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  }
+  body.dark .card {
+    background: #2a2a2a; border-color: #3a3a3a;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+  }
+  .card h2 { font-size: 1em; margin: 0 0 12px; color: #444; }
+  body.dark .card h2 { color: #ccc; }
+
+  label { display: block; font-size: 0.85em; font-weight: 600; margin-top: 10px; margin-bottom: 4px; color: #555; }
+  body.dark label { color: #aaa; }
+
+  input[type="text"], textarea, select {
+    width: 100%; padding: 8px 10px; border: 1px solid #ccc; border-radius: 6px;
+    font-size: 14px; font-family: inherit;
+    background: #fff; color: #222;
+  }
+  body.dark input[type="text"], body.dark textarea, body.dark select {
+    background: #1e1e1e; color: #e0e0e0; border-color: #555;
+  }
+  textarea { min-height: 120px; resize: vertical; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .row > * { flex: 1; min-width: 140px; }
+
+  button {
+    padding: 8px 16px; border: none; border-radius: 6px;
+    font-size: 14px; cursor: pointer; font-weight: 500;
+    transition: background .15s;
+  }
+  .btn-primary { background: #2563eb; color: #fff; }
+  .btn-primary:hover { background: #1d4ed8; }
+  .btn-secondary { background: #e5e7eb; color: #333; }
+  .btn-secondary:hover { background: #d1d5db; }
+  body.dark .btn-secondary { background: #444; color: #e0e0e0; }
+  body.dark .btn-secondary:hover { background: #555; }
+  .btn-danger { background: #fee2e2; color: #b91c1c; }
+  .btn-danger:hover { background: #fecaca; }
+  body.dark .btn-danger { background: #4a1a1a; color: #fca5a5; }
+  body.dark .btn-danger:hover { background: #5a2222; }
+  .btn-sm { padding: 4px 10px; font-size: 12px; }
+
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; align-items: center; }
+  .chapter-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 10px; border: 1px solid #e5e7eb; border-radius: 6px;
+    margin-bottom: 6px; background: #fafafa;
+  }
+  body.dark .chapter-item { background: #252525; border-color: #3a3a3a; }
+  .chapter-item.active { border-color: #2563eb; background: #eff6ff; }
+  body.dark .chapter-item.active { border-color: #60a5fa; background: #1e3a5f; }
+  .chapter-item .title { flex: 1; font-size: 14px; cursor: pointer; }
+  .chapter-item .title:hover { color: #2563eb; }
+  body.dark .chapter-item .title:hover { color: #60a5fa; }
+
+  .editor-tabs { display: flex; margin-bottom: 0; }
+  .editor-tabs button {
+    border-radius: 6px 6px 0 0; background: #e5e7eb; color: #555;
+    margin-right: 2px; font-size: 13px;
+  }
+  .editor-tabs button.active { background: #2563eb; color: #fff; }
+  body.dark .editor-tabs button { background: #3a3a3a; color: #aaa; }
+  body.dark .editor-tabs button.active { background: #2563eb; color: #fff; }
+
+  .editor-pane {
+    border: 1px solid #ccc; border-radius: 0 6px 6px 6px;
+    padding: 12px; background: #fff;
+  }
+  body.dark .editor-pane { background: #1e1e1e; border-color: #555; }
+
+  #visualEditor {
+    min-height: 260px; outline: none; line-height: 1.7; font-size: 15px;
+    padding: 4px;
+  }
+  #visualEditor:focus { border-color: #2563eb; }
+  #sourceEditor {
+    min-height: 260px; font-family: "SF Mono", Consolas, monospace; font-size: 13px;
+  }
+  body.dark #visualEditor, body.dark #sourceEditor { color: #e0e0e0; }
+
+  .status {
+    font-size: 13px; color: #666; padding: 6px 0;
+    min-height: 22px; text-align: right; flex: 1;
+  }
+  body.dark .status { color: #aaa; }
+  .status.ok { color: #16a34a; }
+  .status.err { color: #dc2626; }
+  body.dark .status.ok { color: #4ade80; }
+  body.dark .status.err { color: #f87171; }
+
+  .hint { font-size: 12px; color: #888; margin-top: 4px; }
+  body.dark .hint { color: #777; }
+
+  .cover-preview {
+    max-width: 120px; max-height: 160px; border-radius: 4px;
+    border: 1px solid #ddd; margin-top: 6px; display: none;
+  }
+  body.dark .cover-preview { border-color: #555; }
+
+  /* 确认弹窗 */
+  .modal-overlay {
+    position: fixed; left: 0; top: 0; width: 100%; height: 100%;
+    background: rgba(0,0,0,0.5); display: none;
+    align-items: center; justify-content: center; z-index: 1000;
+  }
+  .modal-overlay.show { display: flex; }
+  .modal-box {
+    background: #fff; border-radius: 10px; padding: 20px 24px;
+    max-width: 360px; width: 90%;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+  }
+  body.dark .modal-box { background: #2d2d2d; color: #e0e0e0; }
+  .modal-box p { margin: 0 0 18px; font-size: 15px; line-height: 1.5; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div>
+    <h1>EPUB 编辑器</h1>
+    <div class="sub">可视化编辑 · 自动暂存 · 导入 EPUB · 生成 EPUB 3</div>
+  </div>
+  <button class="theme-btn" id="btnTheme">深色模式</button>
+</div>
+
+<!-- 工具栏 -->
+<div class="toolbar">
+  <button class="btn-primary" id="btnExport">生成并下载 EPUB</button>
+  <button class="btn-secondary" id="btnImport">导入 EPUB</button>
+  <input type="file" id="fileImport" accept=".epub" style="display:none">
+  <button class="btn-secondary" id="btnSaveDraft">手动暂存</button>
+  <button class="btn-danger btn-sm" id="btnClearDraft">清除暂存</button>
+  <span class="status" id="status"></span>
+</div>
+
+<!-- 书籍信息 -->
+<div class="card">
+  <h2>书籍信息</h2>
+  <div class="row">
+    <div>
+      <label>书名</label>
+      <input type="text" id="metaTitle" value="未命名书籍">
+    </div>
+    <div>
+      <label>作者</label>
+      <input type="text" id="metaAuthor" value="佚名">
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label>语言</label>
+      <input type="text" id="metaLang" value="zh-CN">
+    </div>
+    <div>
+      <label>出版社（可选）</label>
+      <input type="text" id="metaPublisher" placeholder="留空则不写入">
+    </div>
+  </div>
+  <label>封面图片（可选）</label>
+  <input type="file" id="coverInput" accept="image/*">
+  <img id="coverPreview" class="cover-preview">
+</div>
+
+<!-- 章节列表 -->
+<div class="card">
+  <h2>章节 <button class="btn-secondary btn-sm" id="btnAddChapter" style="margin-left:8px;">+ 新增章节</button></h2>
+  <div id="chapterList"></div>
+</div>
+
+<!-- 编辑器 -->
+<div class="card">
+  <div class="editor-tabs">
+    <button class="active" data-mode="visual">可视化编辑</button>
+    <button data-mode="source">HTML 源码</button>
+  </div>
+  <div class="editor-pane">
+    <div id="visualEditor" contenteditable="true"></div>
+    <textarea id="sourceEditor" style="display:none;"></textarea>
+  </div>
+  <div class="hint">可视化模式直接打字排版；源码模式可写 HTML 标签。切换时内容自动同步。</div>
+</div>
+
+<!-- 确认弹窗 -->
+<div class="modal-overlay" id="confirmModal">
+  <div class="modal-box">
+    <p id="confirmText">确定要删除吗？</p>
+    <div class="modal-actions">
+      <button class="btn-secondary" id="confirmCancel">取消</button>
+      <button class="btn-danger" id="confirmOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ==================== 状态 ====================
+var DRAFT_KEY = 'epub-editor-draft-v1';
+var THEME_KEY = 'epub-editor-theme';
+
+var state = {
+  meta: { title: '未命名书籍', author: '佚名', lang: 'zh-CN', publisher: '' },
+  coverBase64: null,
+  coverMime: null,
+  chapters: [
+    { id: 'ch-' + (new Date().getTime()), title: '第一章', html: '<h1>第一章</h1><p>在这里开始写你的书。</p>' }
+  ],
+  activeChapterId: null,
+  editorMode: 'visual'
+};
+
+// ==================== 工具函数 ====================
+function $(id) { return document.getElementById(id); }
+
+function setStatus(msg, type) {
+  var el = $('status');
+  el.textContent = msg;
+  el.className = 'status' + (type ? ' ' + type : '');
+}
+
+function uid() {
+  return 'ch-' + (new Date().getTime()) + '-' + Math.random().toString(36).slice(2, 6);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"]/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+  });
+}
+
+// ==================== 确认弹窗 ====================
+var confirmCallback = null;
+function showConfirm(text, onOk) {
+  $('confirmText').textContent = text;
+  confirmCallback = onOk;
+  $('confirmModal').className = 'modal-overlay show';
+}
+function hideConfirm() {
+  $('confirmModal').className = 'modal-overlay';
+  confirmCallback = null;
+}
+$('confirmCancel').addEventListener('click', hideConfirm);
+$('confirmOk').addEventListener('click', function () {
+  var cb = confirmCallback;
+  hideConfirm();
+  if (cb) cb();
+});
+
+// ==================== 深色模式 ====================
+function applyTheme(dark) {
+  if (dark) {
+    document.body.className = 'dark';
+    $('btnTheme').textContent = '浅色模式';
+  } else {
+    document.body.className = '';
+    $('btnTheme').textContent = '深色模式';
+  }
+  try { localStorage.setItem(THEME_KEY, dark ? '1' : '0'); } catch (e) {}
+}
+$('btnTheme').addEventListener('click', function () {
+  var isDark = document.body.className.indexOf('dark') !== -1;
+  applyTheme(!isDark);
+});
+
+// ==================== 草稿暂存 ====================
+function saveDraft() {
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(state));
+    setStatus('已暂存到浏览器', 'ok');
+  } catch (e) {
+    setStatus('暂存失败：' + e.message, 'err');
+  }
+}
+
+function loadDraft() {
+  try {
+    var raw = localStorage.getItem(DRAFT_KEY);
+    if (!raw) return false;
+    var saved = JSON.parse(raw);
+    if (saved && saved.chapters && saved.chapters.length) {
+      state = saved;
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+function clearDraft() {
+  localStorage.removeItem(DRAFT_KEY);
+  setStatus('暂存已清除', 'ok');
+}
+
+var saveTimer = null;
+function autoSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveDraft, 500);
+}
+
+// ==================== 渲染 ====================
+function renderMeta() {
+  $('metaTitle').value = state.meta.title;
+  $('metaAuthor').value = state.meta.author;
+  $('metaLang').value = state.meta.lang;
+  $('metaPublisher').value = state.meta.publisher || '';
+  if (state.coverBase64) {
+    $('coverPreview').src = state.coverBase64;
+    $('coverPreview').style.display = 'block';
+  } else {
+    $('coverPreview').style.display = 'none';
+  }
+}
+
+function renderChapterList() {
+  var container = $('chapterList');
+  container.innerHTML = '';
+  if (!state.activeChapterId && state.chapters.length) {
+    state.activeChapterId = state.chapters[0].id;
+  }
+  for (var i = 0; i < state.chapters.length; i++) {
+    (function (ch) {
+      var div = document.createElement('div');
+      div.className = 'chapter-item' + (ch.id === state.activeChapterId ? ' active' : '');
+      div.innerHTML =
+        '<span class="title">' + escapeHtml(ch.title) + '</span>' +
+        '<button class="btn-secondary btn-sm" data-action="rename" data-id="' + ch.id + '">改名</button>' +
+        '<button class="btn-danger btn-sm" data-action="delete" data-id="' + ch.id + '">删除</button>';
+      div.querySelector('.title').addEventListener('click', function () {
+        selectChapter(ch.id);
+      });
+      var renameBtn = div.querySelector('button[data-action="rename"]');
+      renameBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var target = findChapter(ch.id);
+        if (!target) return;
+        var newTitle = prompt('章节标题：', target.title);
+        if (newTitle && newTitle.replace(/\s/g, '')) {
+          target.title = newTitle.replace(/^\s+|\s+$/g, '');
+          renderChapterList();
+          syncEditorFromState();
+          autoSave();
+        }
+      });
+      var deleteBtn = div.querySelector('button[data-action="delete"]');
+      deleteBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (state.chapters.length <= 1) {
+          setStatus('至少保留一个章节', 'err');
+          return;
+        }
+        var target = findChapter(ch.id);
+        showConfirm('确定要删除章节「' + target.title + '」吗？此操作无法撤销。', function () {
+          state.chapters = state.chapters.filter(function (c) { return c.id !== ch.id; });
+          if (state.activeChapterId === ch.id) {
+            state.activeChapterId = state.chapters.length ? state.chapters[0].id : null;
+          }
+          renderChapterList();
+          syncEditorFromState();
+          autoSave();
+          setStatus('章节已删除', 'ok');
+        });
+      });
+      container.appendChild(div);
+    })(state.chapters[i]);
+  }
+}
+
+function findChapter(id) {
+  for (var i = 0; i < state.chapters.length; i++) {
+    if (state.chapters[i].id === id) return state.chapters[i];
+  }
+  return null;
+}
+
+function getActiveChapter() {
+  return findChapter(state.activeChapterId) || state.chapters[0];
+}
+
+function selectChapter(id) {
+  syncStateFromEditor();
+  state.activeChapterId = id;
+  renderChapterList();
+  syncEditorFromState();
+}
+
+function syncEditorFromState() {
+  var ch = getActiveChapter();
+  if (!ch) return;
+  if (state.editorMode === 'visual') {
+    $('visualEditor').innerHTML = ch.html;
+    $('sourceEditor').value = ch.html;
+  } else {
+    $('sourceEditor').value = ch.html;
+    $('visualEditor').innerHTML = ch.html;
+  }
+}
+
+function syncStateFromEditor() {
+  var ch = getActiveChapter();
+  if (!ch) return;
+  if (state.editorMode === 'visual') {
+    ch.html = $('visualEditor').innerHTML;
+    $('sourceEditor').value = ch.html;
+  } else {
+    ch.html = $('sourceEditor').value;
+    $('visualEditor').innerHTML = ch.html;
+  }
+}
+
+// ==================== 编辑器模式切换 ====================
+(function () {
+  var tabs = document.querySelectorAll('.editor-tabs button');
+  for (var i = 0; i < tabs.length; i++) {
+    (function (btn) {
+      btn.addEventListener('click', function () {
+        var mode = btn.getAttribute('data-mode');
+        if (mode === state.editorMode) return;
+        syncStateFromEditor();
+        state.editorMode = mode;
+        for (var j = 0; j < tabs.length; j++) {
+          tabs[j].className = tabs[j].getAttribute('data-mode') === mode ? 'active' : '';
+        }
+        if (mode === 'visual') {
+          $('visualEditor').style.display = 'block';
+          $('sourceEditor').style.display = 'none';
+          $('visualEditor').innerHTML = getActiveChapter() ? getActiveChapter().html : '';
+        } else {
+          $('visualEditor').style.display = 'none';
+          $('sourceEditor').style.display = 'block';
+          $('sourceEditor').value = getActiveChapter() ? getActiveChapter().html : '';
+        }
+      });
+    })(tabs[i]);
+  }
+})();
+
+$('visualEditor').addEventListener('input', function () {
+  syncStateFromEditor();
+  autoSave();
+});
+$('sourceEditor').addEventListener('input', function () {
+  syncStateFromEditor();
+  autoSave();
+});
+
+// ==================== 元数据输入 ====================
+var metaIds = ['metaTitle', 'metaAuthor', 'metaLang', 'metaPublisher'];
+for (var mi = 0; mi < metaIds.length; mi++) {
+  (function (id) {
+    $(id).addEventListener('input', function () {
+      state.meta.title = $('metaTitle').value;
+      state.meta.author = $('metaAuthor').value;
+      state.meta.lang = $('metaLang').value;
+      state.meta.publisher = $('metaPublisher').value;
+      autoSave();
+    });
+  })(metaIds[mi]);
+}
+
+// ==================== 封面 ====================
+$('coverInput').addEventListener('change', function (e) {
+  var file = e.target.files[0];
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function () {
+    state.coverBase64 = reader.result;
+    state.coverMime = file.type || 'image/jpeg';
+    $('coverPreview').src = reader.result;
+    $('coverPreview').style.display = 'block';
+    autoSave();
+  };
+  reader.readAsDataURL(file);
+});
+
+// ==================== 新增章节 ====================
+$('btnAddChapter').addEventListener('click', function () {
+  syncStateFromEditor();
+  var title = prompt('新章节标题：', '新章节');
+  if (!title || !title.replace(/\s/g, '')) return;
+  var clean = title.replace(/^\s+|\s+$/g, '');
+  var ch = { id: uid(), title: clean, html: '<h1>' + escapeHtml(clean) + '</h1><p></p>' };
+  state.chapters.push(ch);
+  state.activeChapterId = ch.id;
+  renderChapterList();
+  syncEditorFromState();
+  autoSave();
+});
+
+// ==================== 导入 EPUB ====================
+$('btnImport').addEventListener('click', function () { $('fileImport').click(); });
+
+$('fileImport').addEventListener('change', function (e) {
+  var file = e.target.files[0];
+  if (!file) return;
+  setStatus('正在解析 EPUB...');
+  var zip = null;
+  JSZip.loadAsync(file).then(function (z) {
+    zip = z;
+    var containerFile = zip.file('META-INF/container.xml');
+    if (!containerFile) throw new Error('不是有效的 EPUB：缺少 container.xml');
+    return containerFile.async('string');
+  }).then(function (containerXml) {
+    var m = containerXml.match(/full-path="([^"]+)"/);
+    if (!m) throw new Error('无法定位 OPF 文件');
+    var opfPath = m[1];
+    var opfFile = zip.file(opfPath);
+    if (!opfFile) throw new Error('无法读取 OPF 文件');
+    return opfFile.async('string').then(function (opfXml) {
+      return { opfPath: opfPath, opfXml: opfXml };
+    });
+  }).then(function (res) {
+    var opfXml = res.opfXml;
+    var opfPath = res.opfPath;
+
+    var titleM = opfXml.match(/<dc:title[^>]*>([^<]*)<\/dc:title>/i);
+    var authorM = opfXml.match(/<dc:creator[^>]*>([^<]*)<\/dc:creator>/i);
+    var langM = opfXml.match(/<dc:language[^>]*>([^<]*)<\/dc:language>/i);
+    var title = titleM ? titleM[1] : '导入的书';
+    var author = authorM ? authorM[1] : '未知';
+    var lang = langM ? langM[1] : 'zh-CN';
+
+    // manifest
+    var manifest = {};
+    var itemRegex = /<item\s[^>]*>/gi;
+    var im;
+    while ((im = itemRegex.exec(opfXml)) !== null) {
+      var tag = im[0];
+      var idM = tag.match(/id="([^"]*)"/);
+      var hrefM = tag.match(/href="([^"]*)"/);
+      if (idM && hrefM) manifest[idM[1]] = hrefM[1];
+    }
+
+    // spine
+    var spineIds = [];
+    var spineM = opfXml.match(/<spine[^>]*>([\s\S]*?)<\/spine>/i);
+    if (spineM) {
+      var idrefRegex = /idref="([^"]*)"/g;
+      var sm;
+      while ((sm = idrefRegex.exec(spineM[1])) !== null) spineIds.push(sm[1]);
+    }
+
+    var baseDir = opfPath.indexOf('/') !== -1 ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
+
+    // 逐个读取章节
+    var chapterPromises = [];
+    for (var i = 0; i < spineIds.length; i++) {
+      (function (id, index) {
+        var href = manifest[id];
+        if (!href) return;
+        if (/nav|toc|cover/i.test(href)) return;
+        var fullPath = baseDir + href;
+        var f = zip.file(fullPath);
+        if (!f) return;
+        chapterPromises.push(
+          f.async('string').then(function (content) {
+            var bodyM = content.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+            var bodyHtml = bodyM ? bodyM[1] : content;
+            var hM = bodyHtml.match(/<h[12][^>]*>([^<]*)<\/h[12]>/i);
+            var chTitle = hM ? hM[1].replace(/^\s+|\s+$/g, '') : '章节 ' + (index + 1);
+            return { id: uid(), title: chTitle, html: bodyHtml.replace(/^\s+|\s+$/g, '') };
+          })
+        );
+      })(spineIds[i], i);
+    }
+
+    return Promise.all(chapterPromises).then(function (chapters) {
+      return { title: title, author: author, lang: lang, chapters: chapters };
+    });
+  }).then(function (result) {
+    if (!result.chapters || !result.chapters.length) throw new Error('未能提取到任何章节内容');
+    state.meta.title = result.title;
+    state.meta.author = result.author;
+    state.meta.lang = result.lang;
+    state.chapters = result.chapters;
+    state.activeChapterId = result.chapters[0].id;
+    state.coverBase64 = null;
+    renderMeta();
+    renderChapterList();
+    syncEditorFromState();
+    autoSave();
+    setStatus('已导入：' + result.title + '（' + result.chapters.length + ' 章）', 'ok');
+  }).catch(function (err) {
+    setStatus('导入失败：' + (err && err.message ? err.message : err), 'err');
+  });
+
+  e.target.value = '';
+});
+
+// ==================== 导出 EPUB ====================
+$('btnExport').addEventListener('click', function () {
+  syncStateFromEditor();
+  setStatus('正在生成 EPUB...');
+  try {
+    var book = new EBook({
+      title: state.meta.title || '未命名',
+      author: state.meta.author || '佚名',
+      language: state.meta.lang || 'zh-CN',
+      publisher: state.meta.publisher || undefined
+    });
+
+    if (state.coverBase64) {
+      book.setCover(state.coverBase64, state.coverMime || 'image/jpeg', 'cover.jpg', { asPage: true });
+    }
+
+    for (var i = 0; i < state.chapters.length; i++) {
+      book.addChapter(state.chapters[i].title, state.chapters[i].html);
+    }
+
+    book.download().then(function () {
+      setStatus('已下载 EPUB 文件', 'ok');
+    }).catch(function (err) {
+      setStatus('生成失败：' + (err && err.message ? err.message : err), 'err');
+    });
+  } catch (err) {
+    setStatus('生成失败：' + (err && err.message ? err.message : err), 'err');
+  }
+});
+
+// ==================== 手动暂存 / 清除 ====================
+$('btnSaveDraft').addEventListener('click', function () {
+  syncStateFromEditor();
+  saveDraft();
+});
+$('btnClearDraft').addEventListener('click', function () {
+  showConfirm('清除浏览器中暂存的内容？当前编辑内容会保留，但刷新后不再恢复。', function () {
+    clearDraft();
+  });
+});
+
+// ==================== 初始化 ====================
+(function init() {
+  // 主题
+  var savedTheme = null;
+  try { savedTheme = localStorage.getItem(THEME_KEY); } catch (e) {}
+  applyTheme(savedTheme === '1');
+
+  var restored = loadDraft();
+  if (restored) {
+    setStatus('已从浏览器暂存恢复上次编辑内容', 'ok');
+  }
+  renderMeta();
+  if (!state.activeChapterId && state.chapters.length) {
+    state.activeChapterId = state.chapters[0].id;
+  }
+  renderChapterList();
+  syncEditorFromState();
+})();
+</script>
+</body>
+</html>
